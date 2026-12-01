@@ -17,7 +17,7 @@ const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 10;
 const ipHits = new Map<string, number[]>();
 
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'] as const;
+const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.8-pro'] as const;
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now();

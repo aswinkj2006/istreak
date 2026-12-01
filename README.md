@@ -18,7 +18,7 @@ An offline-first, mobile-first Progressive Web App (PWA) for personal multi-habi
 - **Calisthenics 5-Subtask Preset**: Track **Pushups**, **Pullups**, **Situps**, **Ab Workout** (daily rotating variants: *Bicycle Crunches*, *Leg Raises*, *Hollow Hold*), and **Planks** under one daily habit, each with its own `Goal`, `Step`, `Hits`, `Ease`, and `Win` rules.
 - **Levels & Achievements**: Earn XP from goal hits, streaks, and 8 unlockable vector badges.
 - **Heatmaps & Analytics**: Per-habit 12-week CSS grid heatmaps, Recharts value-vs-goal line charts, and an **Overview** tab with combined heatmaps and weekly/monthly consistency bars.
-- **AI Weekly Insights (`/api/insights`)**: Sends anonymized 30-day summaries (never raw logs or notes) to a Vercel serverless function powered by **Gemini** (`gemini-2.5-flash`) and caches the latest report locally.
+- **AI Weekly Insights (`/api/insights`)**: Sends anonymized 30-day summaries (never raw logs or notes) to a Vercel serverless function powered by **Gemini** (`gemini-3.8-flash`) and caches the latest report locally.
 
 ---
 
