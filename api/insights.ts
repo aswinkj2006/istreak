@@ -17,7 +17,14 @@ const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 10;
 const ipHits = new Map<string, number[]>();
 
-const GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.8-pro'] as const;
+const GEMINI_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.7-flash',
+  'gemini-3.8-pro',
+  'gemini-3.7-pro',
+] as const;
+
+const RETRYABLE_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
 
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
@@ -125,8 +132,8 @@ export default async function handler(req: ReqLike, res: ResLike) {
         lastMessage = `Gemini (${model}) returned HTTP ${upstream.status}.`;
       }
 
-      // Retry with fallback model only on 404 (model not found)
-      if (upstream.status !== 404) {
+      // Retry with fallback model on demand/overload/unavailable errors (429, 5xx, 404)
+      if (!RETRYABLE_STATUSES.has(upstream.status)) {
         break;
       }
     }
