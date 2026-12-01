@@ -2,7 +2,7 @@
 
 An offline-first, mobile-first Progressive Web App (PWA) for personal multi-habit streak tracking with **adaptive goals**, **12-week calendar heatmaps**, **levels & achievements**, and **AI-generated weekly insights**. Designed specifically to feel like a native iOS app on iPhone (Safari → Add to Home Screen).
 
-> **Live App:** `[Add your Vercel URL here]`
+> **Live App:** https://istreak.vercel.app/
 
 ---
 

@@ -17,6 +17,8 @@ const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 10;
 const ipHits = new Map<string, number[]>();
 
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'] as const;
+
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
   const timestamps = (ipHits.get(ip) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
@@ -57,51 +59,80 @@ export default async function handler(req: ReqLike, res: ResLike) {
     return res.status(429).json({ error: 'Too many requests. Please try again in a minute.' });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     return res.status(503).json({
       error: 'AI insights are not configured on the server (missing GEMINI_API_KEY).',
     });
   }
 
-  const body = req.body as { habits?: unknown } | undefined;
+  let body: { habits?: unknown } | undefined;
+  try {
+    body =
+      typeof req.body === 'string'
+        ? (JSON.parse(req.body) as { habits?: unknown })
+        : (req.body as { habits?: unknown } | undefined);
+  } catch {
+    return res.status(400).json({ error: 'Invalid JSON request body.' });
+  }
+
   if (!body || !Array.isArray(body.habits) || body.habits.length === 0 || body.habits.length > 30) {
     return res.status(400).json({ error: 'Invalid request: habits array (1-30 items) is required.' });
   }
 
   try {
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const upstream = await fetch(geminiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: SYSTEM_PROMPT }],
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: JSON.stringify({ habits: body.habits }) }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.3,
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
+    let lastStatus = 502;
+    let lastMessage = 'Upstream AI service returned an error.';
+    let rawText: string | undefined;
 
-    if (!upstream.ok) {
-      return res.status(502).json({ error: 'Upstream AI service returned an error.' });
+    for (const model of GEMINI_MODELS) {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const upstream = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: SYSTEM_PROMPT }],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: JSON.stringify({ habits: body.habits }) }],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+
+      if (upstream.ok) {
+        const result = (await upstream.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
+        break;
+      }
+
+      lastStatus = upstream.status;
+      try {
+        const errBody = (await upstream.json()) as { error?: { message?: string } };
+        if (errBody?.error?.message) {
+          lastMessage = `Gemini (${model}) error ${upstream.status}: ${errBody.error.message}`;
+        }
+      } catch {
+        lastMessage = `Gemini (${model}) returned HTTP ${upstream.status}.`;
+      }
+
+      // Retry with fallback model only on 404 (model not found)
+      if (upstream.status !== 404) {
+        break;
+      }
     }
 
-    const result = (await upstream.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-
-    const rawText = result.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!rawText) {
-      return res.status(502).json({ error: 'Empty response from AI service.' });
+      return res.status(502).json({ error: lastMessage, upstreamStatus: lastStatus });
     }
 
     const parsed = JSON.parse(rawText) as {
