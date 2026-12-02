@@ -30,6 +30,8 @@ export function ProgressRing({
     ringColor = '#F59E0B'; // Amber for "barely alive" minimum_hit
   } else if (status === 'frozen') {
     ringColor = '#38BDF8'; // Ice cyan for frozen
+  } else if (status === 'revived') {
+    ringColor = '#A78BFA'; // Violet for revived
   } else if (status === 'missed' && atRisk) {
     ringColor = '#FB7185'; // Coral for at-risk
   }

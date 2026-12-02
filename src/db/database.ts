@@ -5,6 +5,8 @@ import type {
   GoalHistoryEntry,
   Habit,
   HabitLog,
+  ReviveUse,
+  SkipNote,
 } from '../types/habit';
 
 export class IStreakDB extends Dexie {
@@ -12,6 +14,8 @@ export class IStreakDB extends Dexie {
   logs!: EntityTable<HabitLog, 'id'>;
   goalHistory!: EntityTable<GoalHistoryEntry, 'id'>;
   freezeUses!: EntityTable<FreezeUse, 'id'>;
+  reviveUses!: EntityTable<ReviveUse, 'id'>;
+  skipNotes!: EntityTable<SkipNote, 'id'>;
   settings!: EntityTable<AppSettings, 'id'>;
 
   constructor() {
@@ -22,6 +26,27 @@ export class IStreakDB extends Dexie {
       logs: 'id, habitId, date, [habitId+date], createdAt',
       goalHistory: 'id, habitId, date',
       freezeUses: 'id, habitId, date, [habitId+date]',
+      settings: 'id',
+    });
+
+    // Strictly additive v2: preserves all existing v1 data intact
+    this.version(2).stores({
+      habits: 'id, archived, createdAt',
+      logs: 'id, habitId, date, [habitId+date], createdAt',
+      goalHistory: 'id, habitId, date',
+      freezeUses: 'id, habitId, date, [habitId+date]',
+      reviveUses: 'id, habitId, date, [habitId+date]',
+      settings: 'id',
+    });
+
+    // Strictly additive v3: adds skipNotes without touching existing stores
+    this.version(3).stores({
+      habits: 'id, archived, createdAt',
+      logs: 'id, habitId, date, [habitId+date], createdAt',
+      goalHistory: 'id, habitId, date',
+      freezeUses: 'id, habitId, date, [habitId+date]',
+      reviveUses: 'id, habitId, date, [habitId+date]',
+      skipNotes: 'id, habitId, date, [habitId+date]',
       settings: 'id',
     });
   }

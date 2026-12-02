@@ -17,12 +17,14 @@ import type {
   Habit,
   HabitLog,
   InsightsResponse,
+  ReviveUse,
 } from '../types/habit';
 
 interface InsightsScreenProps {
   habits: Habit[];
   logs: HabitLog[];
   freezeUses: FreezeUse[];
+  reviveUses: ReviveUse[];
   goalHistory: GoalHistoryEntry[];
   settings: AppSettings;
   todayStr: string;
@@ -32,6 +34,7 @@ export function InsightsScreen({
   habits,
   logs,
   freezeUses,
+  reviveUses,
   goalHistory,
   settings,
   todayStr,
@@ -63,7 +66,9 @@ export function InsightsScreen({
         freezeUses,
         goalHistory,
         todayStr,
-        settings.dayCutoffHour
+        settings.dayCutoffHour,
+        reviveUses,
+        settings.weekStartsOn
       );
 
       const response = await fetch('/api/insights', {

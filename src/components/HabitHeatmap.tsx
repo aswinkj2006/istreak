@@ -2,15 +2,36 @@ import { useMemo, useState } from 'react';
 import { addDays, endOfWeek, format, subWeeks } from 'date-fns';
 import { formatLocalDate, parseLocalDate } from '../logic/dates';
 import { aggregateLogsByDate, dayStatus } from '../logic/streaks';
-import type { DayStatus, FreezeUse, Habit, HabitLog } from '../types/habit';
+import type {
+  DayStatus,
+  FreezeUse,
+  Habit,
+  HabitLog,
+  SkipNote,
+  SkipReasonTag,
+} from '../types/habit';
 
 interface HabitHeatmapProps {
   habit: Habit;
   logs: HabitLog[];
   freezeUses: FreezeUse[];
+  skipNotes?: SkipNote[];
   todayStr: string;
   weekStartsOn: 0 | 1;
+  onSetSkipReason?: (
+    habitId: string,
+    date: string,
+    reason: SkipReasonTag | null
+  ) => Promise<void>;
 }
+
+const SKIP_REASONS: { id: SkipReasonTag; label: string }[] = [
+  { id: 'exam', label: 'Exam' },
+  { id: 'travel', label: 'Travel' },
+  { id: 'sick', label: 'Sick' },
+  { id: 'busy', label: 'Busy' },
+  { id: 'tired', label: 'Tired' },
+];
 
 interface CellInfo {
   date: string;
@@ -24,6 +45,7 @@ const STATUS_LABEL: Record<DayStatus, string> = {
   goal_hit: 'Goal Hit',
   minimum_hit: 'Min Kept',
   frozen: 'Frozen',
+  revived: 'Revived',
   missed: 'Missed',
 };
 
@@ -31,8 +53,10 @@ export function HabitHeatmap({
   habit,
   logs,
   freezeUses,
+  skipNotes = [],
   todayStr,
   weekStartsOn,
+  onSetSkipReason,
 }: HabitHeatmapProps) {
   const [selectedDate, setSelectedDate] = useState<string | null>(todayStr);
 
@@ -97,6 +121,8 @@ export function HabitHeatmap({
             bgClass = 'bg-transparent border border-dashed border-white/10 opacity-30';
           } else if (cell.status === 'frozen') {
             bgClass = 'bg-sky-400/80';
+          } else if (cell.status === 'revived') {
+            bgClass = 'bg-violet-400/80';
           } else if (cell.status === 'minimum_hit') {
             bgClass = 'bg-amber-500/85';
           } else if (cell.status === 'goal_hit') {
@@ -133,22 +159,59 @@ export function HabitHeatmap({
         })}
       </div>
 
-      {/* Selected Day Readout */}
-      <div className="mt-3 pt-2.5 border-t border-[#2C2C2E] flex items-center justify-between text-xs">
-        {selectedCell ? (
-          <>
-            <span className="text-[#8E8E93]">
-              {format(parseLocalDate(selectedCell.date), 'EEE, MMM d')}
-            </span>
-            <span className="text-white font-medium tabular-nums">
-              {habit.type === 'boolean'
-                ? STATUS_LABEL[selectedCell.status]
-                : `${selectedCell.value} / ${selectedCell.goal} ${habit.unitLabel} · ${STATUS_LABEL[selectedCell.status]}`}
-            </span>
-          </>
-        ) : (
-          <span className="text-[#8E8E93]">Tap any square to inspect</span>
-        )}
+      {/* Selected Day Readout + 1-tap Skip Reason ("Why" annotation) */}
+      <div className="mt-3 pt-2.5 border-t border-[#2C2C2E] space-y-2.5">
+        <div className="flex items-center justify-between text-xs">
+          {selectedCell ? (
+            <>
+              <span className="text-[#8E8E93]">
+                {format(parseLocalDate(selectedCell.date), 'EEE, MMM d')}
+              </span>
+              <span className="text-white font-medium tabular-nums">
+                {habit.type === 'boolean'
+                  ? STATUS_LABEL[selectedCell.status]
+                  : `${selectedCell.value} / ${selectedCell.goal} ${habit.unitLabel} · ${STATUS_LABEL[selectedCell.status]}`}
+              </span>
+            </>
+          ) : (
+            <span className="text-[#8E8E93]">Tap any square to inspect</span>
+          )}
+        </div>
+
+        {selectedCell &&
+          selectedCell.status === 'missed' &&
+          onSetSkipReason && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-[#8E8E93] mr-1">Why:</span>
+              {SKIP_REASONS.map((tag) => {
+                const activeReason = skipNotes.find(
+                  (s) =>
+                    s.habitId === habit.id && s.date === selectedCell.date
+                )?.reason;
+                const isSelectedTag = activeReason === tag.id;
+                return (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() =>
+                      void onSetSkipReason(
+                        habit.id,
+                        selectedCell.date,
+                        isSelectedTag ? null : tag.id
+                      )
+                    }
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                      isSelectedTag
+                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                        : 'bg-[#2C2C2E] border-[#3A3A3C] text-[#8E8E93]'
+                    }`}
+                  >
+                    {tag.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
       </div>
     </div>
   );

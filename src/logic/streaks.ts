@@ -1,4 +1,4 @@
-import type { DayStatus, FreezeUse, Habit, HabitLog } from '../types/habit';
+import type { DayStatus, FreezeUse, Habit, HabitLog, ReviveUse } from '../types/habit';
 import { addDaysLocal, daysBetweenLocal } from './dates';
 import { getParentCycleDayStatus } from './cycle';
 
@@ -57,10 +57,11 @@ export function dayStatus(
   date: string,
   logs: HabitLog[],
   freezeUses: FreezeUse[],
-  preAggregated?: Map<string, DailyAggregate>
+  preAggregated?: Map<string, DailyAggregate>,
+  reviveUses: ReviveUse[] = []
 ): DayStatus {
   if (habit.cycle && habit.cycle.length > 0) {
-    return getParentCycleDayStatus(habit, date, logs, freezeUses);
+    return getParentCycleDayStatus(habit, date, logs, freezeUses, reviveUses);
   }
 
   const agg = preAggregated ?? aggregateLogsByDate(logs, habit.id);
@@ -83,11 +84,23 @@ export function dayStatus(
     return 'frozen';
   }
 
+  const isRevived = reviveUses.some(
+    (r) => r.habitId === habit.id && r.date === date
+  );
+  if (isRevived) {
+    return 'revived';
+  }
+
   return 'missed';
 }
 
 export function isStreakAliveStatus(status: DayStatus): boolean {
-  return status === 'goal_hit' || status === 'minimum_hit' || status === 'frozen';
+  return (
+    status === 'goal_hit' ||
+    status === 'minimum_hit' ||
+    status === 'frozen' ||
+    status === 'revived'
+  );
 }
 
 /**
@@ -99,10 +112,11 @@ export function currentStreak(
   habit: Habit,
   todayStr: string,
   logs: HabitLog[],
-  freezeUses: FreezeUse[]
+  freezeUses: FreezeUse[],
+  reviveUses: ReviveUse[] = []
 ): StreakResult {
   const agg = aggregateLogsByDate(logs, habit.id);
-  const todayStatus = dayStatus(habit, todayStr, logs, freezeUses, agg);
+  const todayStatus = dayStatus(habit, todayStr, logs, freezeUses, agg, reviveUses);
 
   let cursor = todayStr;
   let atRisk = false;
@@ -114,7 +128,7 @@ export function currentStreak(
   let streak = 0;
   const maxLookback = 3650;
   for (let i = 0; i < maxLookback; i++) {
-    const status = dayStatus(habit, cursor, logs, freezeUses, agg);
+    const status = dayStatus(habit, cursor, logs, freezeUses, agg, reviveUses);
     if (!isStreakAliveStatus(status)) {
       break;
     }

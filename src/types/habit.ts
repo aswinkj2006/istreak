@@ -14,7 +14,7 @@ export type HabitIconId =
   | 'zap'
   | 'compass';
 
-export type DayStatus = 'goal_hit' | 'minimum_hit' | 'frozen' | 'missed';
+export type DayStatus = 'goal_hit' | 'minimum_hit' | 'frozen' | 'revived' | 'missed';
 
 export type GoalChangeReason = 'ramp_up' | 'ramp_down' | 'manual';
 
@@ -73,9 +73,19 @@ export interface HabitLog {
   value: number;
   goalAtTime: number;
   note?: string;
+  effort?: number; // optional 1-5 rating
   createdAt: number;
   cycleExerciseId?: string;
   cycleExerciseName?: string;
+}
+
+export type SkipReasonTag = 'exam' | 'travel' | 'sick' | 'busy' | 'tired';
+
+export interface SkipNote {
+  id: string;
+  habitId: string;
+  date: string; // YYYY-MM-DD
+  reason: SkipReasonTag;
 }
 
 export interface GoalHistoryEntry {
@@ -91,6 +101,20 @@ export interface FreezeUse {
   id: string;
   habitId: string;
   date: string; // YYYY-MM-DD
+}
+
+export interface ReviveUse {
+  id: string;
+  habitId: string;
+  date: string; // YYYY-MM-DD bridged by revival
+}
+
+export interface ActiveRevival {
+  habitId: string;
+  targetDate: string; // YYYY-MM-DD (today)
+  missedDates: string[];
+  cappedDays: number;
+  previousStreak: number;
 }
 
 export interface InsightsResponse {
@@ -113,6 +137,8 @@ export interface AppSettings {
   weekStartsOn: 0 | 1;
   lastRolloverDate?: string; // YYYY-MM-DD
   cachedInsights?: CachedInsights;
+  activeRevivals?: Record<string, ActiveRevival>;
+  backupBannerDismissed?: boolean;
 }
 
 export type LevelTierId =

@@ -37,11 +37,11 @@ function isRateLimited(ip: string): boolean {
   return false;
 }
 
-const SYSTEM_PROMPT = `You are a concise, honest personal habit coach analyzing summarized 30-day habit tracking data.
+const SYSTEM_PROMPT = `You are a concise, honest personal habit coach analyzing summarized 30-day habit tracking data and pre-computed analytics.
 Tone: honest, specific, encouraging, zero flattery, grounded strictly in the numbers provided.
 Rules:
 - If the data is too sparse (fewer than 7 active days across habits), state clearly in wentWell/slipped/patterns that there is not enough history yet instead of inventing patterns.
-- Never invent numbers or habits not present in the input.
+- Never invent numbers or habits not present in the input. Use the pre-computed analytics (consistencyRates, avgRecoveryDays, predictiveWarning, peakLogTime, goalReversalRatePct, canaryHabitName) to explain patterns in plain language.
 - Return ONLY valid JSON matching this exact schema:
 {
   "wentWell": string[],
@@ -53,7 +53,7 @@ Rules:
 async function callGeminiModel(
   model: string,
   apiKey: string,
-  habitsPayload: unknown
+  payload: unknown
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; message: string }> {
   const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const upstream = await fetch(geminiUrl, {
@@ -66,7 +66,7 @@ async function callGeminiModel(
       contents: [
         {
           role: 'user',
-          parts: [{ text: JSON.stringify({ habits: habitsPayload }) }],
+          parts: [{ text: JSON.stringify(payload) }],
         },
       ],
       generationConfig: {
@@ -161,12 +161,12 @@ export default async function handler(req: ReqLike, res: ResLike) {
     });
   }
 
-  let body: { habits?: unknown } | undefined;
+  let body: { habits?: unknown; analytics?: unknown } | undefined;
   try {
     body =
       typeof req.body === 'string'
-        ? (JSON.parse(req.body) as { habits?: unknown })
-        : (req.body as { habits?: unknown } | undefined);
+        ? (JSON.parse(req.body) as { habits?: unknown; analytics?: unknown })
+        : (req.body as { habits?: unknown; analytics?: unknown } | undefined);
   } catch {
     return res.status(400).json({ error: 'Invalid JSON request body.' });
   }
@@ -174,6 +174,11 @@ export default async function handler(req: ReqLike, res: ResLike) {
   if (!body || !Array.isArray(body.habits) || body.habits.length === 0 || body.habits.length > 30) {
     return res.status(400).json({ error: 'Invalid request: habits array (1-30 items) is required.' });
   }
+
+  const promptPayload = {
+    habits: body.habits,
+    ...(body.analytics ? { analytics: body.analytics } : {}),
+  };
 
   try {
     const tried = new Set<string>();
@@ -183,7 +188,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
 
     for (const model of PREFERRED_MODELS) {
       tried.add(model);
-      const attempt = await callGeminiModel(model, apiKey, body.habits);
+      const attempt = await callGeminiModel(model, apiKey, promptPayload);
       if (attempt.ok) {
         rawText = attempt.text;
         break;
@@ -198,7 +203,7 @@ export default async function handler(req: ReqLike, res: ResLike) {
     if (!rawText && RETRYABLE_STATUSES.has(lastStatus)) {
       const discovered = await discoverFallbackModels(apiKey, tried);
       for (const model of discovered) {
-        const attempt = await callGeminiModel(model, apiKey, body.habits);
+        const attempt = await callGeminiModel(model, apiKey, promptPayload);
         if (attempt.ok) {
           rawText = attempt.text;
           break;

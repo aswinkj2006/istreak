@@ -4,6 +4,7 @@ import type {
   FreezeUse,
   Habit,
   HabitLog,
+  ReviveUse,
 } from '../types/habit';
 import { daysBetweenLocal, getLastNDays } from './dates';
 
@@ -63,7 +64,8 @@ export function getParentCycleDayStatus(
   habit: Habit,
   dateStr: string,
   logs: HabitLog[],
-  freezeUses: FreezeUse[]
+  freezeUses: FreezeUse[],
+  reviveUses: ReviveUse[] = []
 ): DayStatus {
   if (!habit.cycle || habit.cycle.length === 0) return 'missed';
 
@@ -83,7 +85,12 @@ export function getParentCycleDayStatus(
   const isFrozen = freezeUses.some(
     (f) => f.habitId === habit.id && f.date === dateStr
   );
-  return isFrozen ? 'frozen' : 'missed';
+  if (isFrozen) return 'frozen';
+
+  const isRevived = reviveUses.some(
+    (r) => r.habitId === habit.id && r.date === dateStr
+  );
+  return isRevived ? 'revived' : 'missed';
 }
 
 export interface SubtaskGoalChange {

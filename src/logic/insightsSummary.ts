@@ -4,7 +4,17 @@ import type {
   GoalHistoryEntry,
   Habit,
   HabitLog,
+  ReviveUse,
 } from '../types/habit';
+import {
+  computeConsistencyRates,
+  computeCrossHabitInsights,
+  computeGoalAttainmentPct,
+  computeGoalStability,
+  computeLogTimeDistribution,
+  computeRecoveryTime,
+  computeWeekdayPattern,
+} from './analytics';
 import { effectiveDate, getLastNDays, parseLocalDate } from './dates';
 import { aggregateLogsByDate, currentStreak, dayStatus } from './streaks';
 
@@ -32,6 +42,15 @@ export interface HabitInsightSummary {
 
 export interface InsightsRequestPayload {
   habits: HabitInsightSummary[];
+  analytics?: {
+    consistencyRates: { d7: number; d30: number; d90: number };
+    goalAttainmentPct: number | null;
+    avgRecoveryDays: number | null;
+    predictiveWarning: string | null;
+    peakLogTime: string | null;
+    goalReversalRatePct: number;
+    canaryHabitName: string | null;
+  };
 }
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -46,7 +65,9 @@ export function buildInsightsPayload(
   freezeUses: FreezeUse[],
   goalHistory: GoalHistoryEntry[],
   todayStr: string,
-  cutoffHour: number
+  cutoffHour: number,
+  reviveUses: ReviveUse[] = [],
+  weekStartsOn: 0 | 1 = 1
 ): InsightsRequestPayload {
   const activeHabits = habits.filter((h) => !h.archived);
   const windowDates = getLastNDays(todayStr, 30);
@@ -120,5 +141,53 @@ export function buildInsightsPayload(
     };
   });
 
-  return { habits: summaries };
+  const consistencyRates = computeConsistencyRates(
+    habits,
+    logs,
+    freezeUses,
+    reviveUses,
+    todayStr,
+    cutoffHour
+  );
+  const goalAttainmentPct = computeGoalAttainmentPct(habits, logs, todayStr, 30);
+  const recovery = computeRecoveryTime(
+    habits,
+    logs,
+    freezeUses,
+    reviveUses,
+    todayStr,
+    cutoffHour
+  );
+  const weekday = computeWeekdayPattern(
+    habits,
+    logs,
+    freezeUses,
+    reviveUses,
+    todayStr,
+    weekStartsOn,
+    cutoffHour
+  );
+  const timeDist = computeLogTimeDistribution(logs);
+  const stability = computeGoalStability(goalHistory);
+  const cross = computeCrossHabitInsights(
+    habits,
+    logs,
+    freezeUses,
+    reviveUses,
+    todayStr,
+    cutoffHour
+  );
+
+  return {
+    habits: summaries,
+    analytics: {
+      consistencyRates,
+      goalAttainmentPct,
+      avgRecoveryDays: recovery.avgDays,
+      predictiveWarning: weekday.predictiveWarning,
+      peakLogTime: timeDist.peakBucket,
+      goalReversalRatePct: stability.reversalRatePct,
+      canaryHabitName: cross.ready ? cross.canaryHabitName : null,
+    },
+  };
 }

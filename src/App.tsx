@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { BarChart3, CheckCircle2, Settings, Sparkles } from 'lucide-react';
+import {
+  BarChart3,
+  CheckCircle2,
+  Flame,
+  Settings,
+  Sparkles,
+} from 'lucide-react';
 import { HabitEditorSheet } from './components/HabitEditorSheet';
 import { db, DEFAULT_SETTINGS, initializeDatabase } from './db/database';
 import { effectiveDate } from './logic/dates';
 import { generateId } from './logic/ids';
+import {
+  isRevivalGoalMetToday,
+  type BrokenStreakInfo,
+} from './logic/revival';
 import {
   processRollover,
   type GoalAdjustmentNotification,
@@ -12,16 +22,17 @@ import {
 import { currentStreak } from './logic/streaks';
 import { HabitDetailScreen } from './screens/HabitDetailScreen';
 import { InsightsScreen } from './screens/InsightsScreen';
+import { LogScreen } from './screens/LogScreen';
 import { OverviewScreen } from './screens/OverviewScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
-import { TodayScreen } from './screens/TodayScreen';
-import type { CycleExercise, Habit } from './types/habit';
+import { StreaksScreen } from './screens/StreaksScreen';
+import type { CycleExercise, Habit, SkipReasonTag } from './types/habit';
 
-type TabId = 'today' | 'overview' | 'insights' | 'settings';
+type TabId = 'streaks' | 'log' | 'overview' | 'insights' | 'settings';
 const MILESTONE_DAYS = new Set([7, 30, 60, 100]);
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('today');
+  const [activeTab, setActiveTab] = useState<TabId>('streaks');
   const [selectedHabitId, setSelectedHabitId] = useState<string | null>(null);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [goalNotifications, setGoalNotifications] = useState<
@@ -40,6 +51,8 @@ export function App() {
   const habits = useLiveQuery(() => db.habits.orderBy('createdAt').toArray(), []) ?? [];
   const logs = useLiveQuery(() => db.logs.toArray(), []) ?? [];
   const freezeUses = useLiveQuery(() => db.freezeUses.toArray(), []) ?? [];
+  const reviveUses = useLiveQuery(() => db.reviveUses.toArray(), []) ?? [];
+  const skipNotes = useLiveQuery(() => db.skipNotes.toArray(), []) ?? [];
   const goalHistory = useLiveQuery(() => db.goalHistory.toArray(), []) ?? [];
   const settings =
     useLiveQuery(() => db.settings.get('default'), []) ?? DEFAULT_SETTINGS;
@@ -100,9 +113,43 @@ export function App() {
       });
   }, [habits, logs, freezeUses, goalHistory, settings, todayStr]);
 
-  const checkMilestoneAfterLog = async (habit: Habit, date: string) => {
+  const completeRevivalIfMet = async (habit: Habit, date: string) => {
+    const activeRevival = settings.activeRevivals?.[habit.id];
+    if (!activeRevival || activeRevival.targetDate !== date) return;
+
     const updatedLogs = await db.logs.toArray();
-    const { streak } = currentStreak(habit, date, updatedLogs, freezeUses);
+    if (!isRevivalGoalMetToday(habit, date, updatedLogs, activeRevival.cappedDays)) {
+      return;
+    }
+
+    const nextRevivals = { ...(settings.activeRevivals ?? {}) };
+    delete nextRevivals[habit.id];
+
+    await db.transaction('rw', db.reviveUses, db.settings, async () => {
+      const records = activeRevival.missedDates.map((d) => ({
+        id: generateId(),
+        habitId: habit.id,
+        date: d,
+      }));
+      if (records.length > 0) {
+        await db.reviveUses.bulkAdd(records);
+      }
+      await db.settings.update('default', { activeRevivals: nextRevivals });
+    });
+  };
+
+  const checkMilestoneAfterLog = async (habit: Habit, date: string) => {
+    const [updatedLogs, updatedRevives] = await Promise.all([
+      db.logs.toArray(),
+      db.reviveUses.toArray(),
+    ]);
+    const { streak } = currentStreak(
+      habit,
+      date,
+      updatedLogs,
+      freezeUses,
+      updatedRevives
+    );
     if (MILESTONE_DAYS.has(streak)) {
       setMilestoneBanner({ habitName: habit.name, streak });
     }
@@ -113,7 +160,8 @@ export function App() {
     date: string,
     value: number,
     note?: string,
-    subtask?: CycleExercise
+    subtask?: CycleExercise,
+    effort?: number
   ) => {
     await db.logs.add({
       id: generateId(),
@@ -122,11 +170,35 @@ export function App() {
       value,
       goalAtTime: subtask ? subtask.currentGoal : habit.currentGoal,
       note,
+      effort,
       createdAt: Date.now(),
       cycleExerciseId: subtask?.id,
       cycleExerciseName: subtask?.name,
     });
+    await completeRevivalIfMet(habit, date);
     await checkMilestoneAfterLog(habit, date);
+  };
+
+  const handleSetSkipReason = async (
+    habitId: string,
+    date: string,
+    reason: SkipReasonTag | null
+  ) => {
+    const existing = await db.skipNotes
+      .where('[habitId+date]')
+      .equals([habitId, date])
+      .toArray();
+    if (existing.length > 0) {
+      await db.skipNotes.bulkDelete(existing.map((e) => e.id));
+    }
+    if (reason) {
+      await db.skipNotes.add({
+        id: generateId(),
+        habitId,
+        date,
+        reason,
+      });
+    }
   };
 
   const handleUndoLastLog = async (
@@ -161,6 +233,21 @@ export function App() {
     } else {
       await handleLogValue(habit, date, 1);
     }
+  };
+
+  const handleStartRevival = async (habit: Habit, broken: BrokenStreakInfo) => {
+    const nextRevivals = {
+      ...(settings.activeRevivals ?? {}),
+      [habit.id]: {
+        habitId: habit.id,
+        targetDate: todayStr,
+        missedDates: broken.missedDates,
+        cappedDays: broken.cappedDays,
+        previousStreak: broken.previousStreak,
+      },
+    };
+    await db.settings.update('default', { activeRevivals: nextRevivals });
+    setActiveTab('log');
   };
 
   const handleSaveHabit = async (
@@ -198,11 +285,13 @@ export function App() {
       db.logs,
       db.goalHistory,
       db.freezeUses,
+      db.reviveUses,
       async () => {
         await db.habits.delete(id);
         await db.logs.where('habitId').equals(id).delete();
         await db.goalHistory.where('habitId').equals(id).delete();
         await db.freezeUses.where('habitId').equals(id).delete();
+        await db.reviveUses.where('habitId').equals(id).delete();
       }
     );
     if (selectedHabitId === id) {
@@ -227,8 +316,9 @@ export function App() {
     ? habits.find((h) => h.id === selectedHabitId) ?? null
     : null;
 
-  const tabs: { id: TabId; label: string; Icon: typeof CheckCircle2 }[] = [
-    { id: 'today', label: 'Today', Icon: CheckCircle2 },
+  const tabs: { id: TabId; label: string; Icon: typeof Flame }[] = [
+    { id: 'streaks', label: 'Streaks', Icon: Flame },
+    { id: 'log', label: 'Log', Icon: CheckCircle2 },
     { id: 'overview', label: 'Overview', Icon: BarChart3 },
     { id: 'insights', label: 'Insights', Icon: Sparkles },
     { id: 'settings', label: 'Settings', Icon: Settings },
@@ -237,27 +327,36 @@ export function App() {
   return (
     <div className="min-h-dvh bg-black text-white">
       <main>
-        {activeTab === 'today' && selectedHabit ? (
+        {activeTab === 'streaks' && selectedHabit ? (
           <HabitDetailScreen
             habit={selectedHabit}
             logs={logs}
             freezeUses={freezeUses}
+            skipNotes={skipNotes}
             goalHistory={goalHistory}
             todayStr={todayStr}
             weekStartsOn={settings.weekStartsOn}
             onBack={() => setSelectedHabitId(null)}
             onEdit={() => setEditingHabit(selectedHabit)}
+            onSetSkipReason={handleSetSkipReason}
           />
-        ) : activeTab === 'today' ? (
-          <TodayScreen
+        ) : activeTab === 'streaks' ? (
+          <StreaksScreen
             habits={habits}
             logs={logs}
             freezeUses={freezeUses}
+            reviveUses={reviveUses}
             goalHistory={goalHistory}
-            cutoffHour={settings.dayCutoffHour}
+            settings={settings}
             goalNotifications={goalNotifications}
             milestoneBanner={milestoneBanner}
             onSelectHabit={(id) => setSelectedHabitId(id)}
+            onGoToLog={() => setActiveTab('log')}
+            onGoToSettings={() => setActiveTab('settings')}
+            onDismissBackupBanner={() =>
+              void db.settings.update('default', { backupBannerDismissed: true })
+            }
+            onStartRevival={handleStartRevival}
             onUndoGoalChange={handleUndoGoalChange}
             onDismissGoalNotification={(id) =>
               setGoalNotifications((prev) =>
@@ -265,6 +364,16 @@ export function App() {
               )
             }
             onDismissMilestone={() => setMilestoneBanner(null)}
+            onSaveHabit={handleSaveHabit}
+            onDeleteHabit={handleDeleteHabit}
+          />
+        ) : activeTab === 'log' ? (
+          <LogScreen
+            habits={habits}
+            logs={logs}
+            freezeUses={freezeUses}
+            reviveUses={reviveUses}
+            settings={settings}
             onLogValue={handleLogValue}
             onUndoLastLog={handleUndoLastLog}
             onToggleBoolean={handleToggleBoolean}
@@ -276,6 +385,9 @@ export function App() {
             habits={habits}
             logs={logs}
             freezeUses={freezeUses}
+            reviveUses={reviveUses}
+            goalHistory={goalHistory}
+            skipNotes={skipNotes}
             todayStr={todayStr}
             weekStartsOn={settings.weekStartsOn}
             cutoffHour={settings.dayCutoffHour}
@@ -287,6 +399,7 @@ export function App() {
             habits={habits}
             logs={logs}
             freezeUses={freezeUses}
+            reviveUses={reviveUses}
             goalHistory={goalHistory}
             settings={settings}
             todayStr={todayStr}
@@ -303,12 +416,12 @@ export function App() {
         />
       )}
 
-      {/* iOS Translucent Bottom Tab Bar */}
+      {/* iOS Translucent Bottom Tab Bar (5 tabs) */}
       <nav
         aria-label="Primary"
         className="fixed bottom-0 inset-x-0 z-40 tab-bar-blur border-t border-white/10 safe-bottom"
       >
-        <div className="max-w-md mx-auto grid grid-cols-4 px-2 pt-1.5">
+        <div className="max-w-md mx-auto grid grid-cols-5 px-1 pt-1.5">
           {tabs.map(({ id, label, Icon }) => {
             const active = activeTab === id;
             return (
@@ -317,14 +430,14 @@ export function App() {
                 type="button"
                 onClick={() => {
                   setActiveTab(id);
-                  if (id !== 'today') setSelectedHabitId(null);
+                  if (id !== 'streaks') setSelectedHabitId(null);
                 }}
                 className={`min-h-12 flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
                   active ? 'text-indigo-400' : 'text-[#8E8E93]'
                 }`}
               >
                 <Icon className="w-5 h-5" strokeWidth={active ? 2.2 : 1.8} />
-                <span className="text-[11px] font-medium">{label}</span>
+                <span className="text-[10px] font-medium">{label}</span>
               </button>
             );
           })}

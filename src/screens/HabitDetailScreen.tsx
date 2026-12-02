@@ -34,6 +34,8 @@ import type {
   GoalHistoryEntry,
   Habit,
   HabitLog,
+  SkipNote,
+  SkipReasonTag,
 } from '../types/habit';
 import { HabitHeatmap } from '../components/HabitHeatmap';
 import { HabitVectorIcon } from '../components/VectorIcons';
@@ -42,22 +44,30 @@ interface HabitDetailScreenProps {
   habit: Habit;
   logs: HabitLog[];
   freezeUses: FreezeUse[];
+  skipNotes: SkipNote[];
   goalHistory: GoalHistoryEntry[];
   todayStr: string;
   weekStartsOn: 0 | 1;
   onBack: () => void;
   onEdit: () => void;
+  onSetSkipReason: (
+    habitId: string,
+    date: string,
+    reason: SkipReasonTag | null
+  ) => Promise<void>;
 }
 
 export function HabitDetailScreen({
   habit,
   logs,
   freezeUses,
+  skipNotes,
   goalHistory,
   todayStr,
   weekStartsOn,
   onBack,
   onEdit,
+  onSetSkipReason,
 }: HabitDetailScreenProps) {
   const habitLogs = useMemo(
     () => logs.filter((l) => l.habitId === habit.id),
@@ -188,8 +198,10 @@ export function HabitDetailScreen({
           habit={habit}
           logs={logs}
           freezeUses={freezeUses}
+          skipNotes={skipNotes}
           todayStr={todayStr}
           weekStartsOn={weekStartsOn}
+          onSetSkipReason={onSetSkipReason}
         />
 
         {/* 30-Day Value vs Goal Line Chart */}

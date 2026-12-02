@@ -6,7 +6,7 @@ interface CustomLogSheetProps {
   habit: Habit;
   todayTotal: number;
   onClose: () => void;
-  onSubmit: (value: number, note?: string) => void;
+  onSubmit: (value: number, note?: string, effort?: number) => void;
   onUndoLastLog?: () => void;
   hasLogsToday: boolean;
 }
@@ -21,6 +21,7 @@ export function CustomLogSheet({
 }: CustomLogSheetProps) {
   const [amount, setAmount] = useState(String(habit.step));
   const [note, setNote] = useState('');
+  const [effort, setEffort] = useState<number | undefined>(undefined);
 
   const quickPresets =
     habit.type === 'duration'
@@ -30,7 +31,7 @@ export function CustomLogSheet({
   const handleSave = () => {
     const parsed = Number(amount);
     if (!Number.isFinite(parsed) || parsed <= 0) return;
-    onSubmit(parsed, note.trim() || undefined);
+    onSubmit(parsed, note.trim() || undefined, effort);
     onClose();
   };
 
@@ -85,6 +86,28 @@ export function CustomLogSheet({
               onChange={(e) => setAmount(e.target.value)}
               className="w-full h-12 px-4 rounded-xl bg-[#2C2C2E] border border-[#3A3A3C] text-white text-base tabular-nums focus:outline-none focus:border-indigo-500"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#8E8E93] mb-1.5">
+              Effort (optional, 1 easy – 5 max)
+            </label>
+            <div className="grid grid-cols-5 gap-2">
+              {[1, 2, 3, 4, 5].map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  onClick={() => setEffort((prev) => (prev === lvl ? undefined : lvl))}
+                  className={`h-10 rounded-xl font-semibold text-sm tabular-nums border transition-colors ${
+                    effort === lvl
+                      ? 'bg-indigo-500 border-indigo-400 text-white'
+                      : 'bg-[#2C2C2E] border-[#3A3A3C] text-[#8E8E93]'
+                  }`}
+                >
+                  {lvl}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
